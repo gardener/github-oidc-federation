@@ -28,8 +28,7 @@ class GitHubAppCredentials:
     host: str
     selectors: tuple[GitHubAppSelector, ...] | None = None
 
-    def matches(self, repo_url: str) -> bool:
-        host, org, repo = get_host_org_and_repo_from_url(repo_url)
+    def matches(self, host: str, org: str, repo: str) -> bool:
         if self.selectors is None:
             return self.host == host
         return self.host == host and any(
@@ -62,11 +61,5 @@ class TokenRequest:
     requested_repositories: list[str] | None
     issuer: str
     repo_url: str
+    repo_name: str
     credential: GitHubAppCredentials
-
-
-def get_host_org_and_repo_from_url(repo_url: str) -> tuple[str, str, str]:
-    if '://' in repo_url:
-        repo_url = repo_url.split('://')[-1]
-    host, org, repo = repo_url.strip('/').split('/')
-    return host, org, repo

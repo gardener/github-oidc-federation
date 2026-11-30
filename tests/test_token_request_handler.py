@@ -84,6 +84,33 @@ def test_validate_request_valid_passes():
     )
 
 
+@pytest.mark.parametrize(
+    'bad_org',
+    [
+        'evil.com/x/y?z://',  # scheme smuggling
+        'my-org/../other',  # path smuggling
+        'org/repo',  # bare slash
+        'a://b',  # scheme only
+        '-org',  # leading hyphen
+        'org_name',  # underscore not allowed
+        '.',  # dot
+    ],
+)
+def test_validate_request_rejects_non_charset_organization(bad_org):
+    with pytest.raises(aiohttp.web.HTTPBadRequest, match='organization'):
+        token_request_handler._validate_request(
+            'tok', 'github.com', bad_org, {'contents': 'read'}, None, ALLOWED_HOSTS
+        )
+
+
+@pytest.mark.parametrize('good_org', ['gardener', 'my-org-1', 'My-Org', 'a'])
+def test_validate_request_accepts_valid_organization(good_org):
+    # Should not raise.
+    token_request_handler._validate_request(
+        'tok', 'github.com', good_org, {'contents': 'read'}, None, ALLOWED_HOSTS
+    )
+
+
 # --- _check_matching_repositories ---
 
 

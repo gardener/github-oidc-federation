@@ -234,6 +234,21 @@ async def test_invalid_repository_name_returns_400(client, valid_jwt):
     assert resp.status == 400
 
 
+async def test_smuggled_organization_returns_400(client, valid_jwt):
+    # f020: an organization carrying path/scheme separators must be rejected at
+    # the edge so it can never divert the host used for GitHub API calls.
+    resp = await client.post(
+        '/token-exchange',
+        json={
+            'token': valid_jwt,
+            'host': HOST,
+            'organization': 'attacker.com/evil//',
+            'permissions': {'contents': 'read'},
+        },
+    )
+    assert resp.status == 400
+
+
 # --- Authorization failures ---
 
 

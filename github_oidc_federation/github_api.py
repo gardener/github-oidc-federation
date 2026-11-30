@@ -15,11 +15,13 @@ logger = logging.getLogger(__name__)
 
 
 def find_credential(
-    repo_url: str,
+    host: str,
+    org: str,
+    repo: str,
     credentials: collections.abc.Sequence[models.GitHubAppCredentials],
 ) -> models.GitHubAppCredentials | None:
     for credential in credentials:
-        if credential.matches(repo_url):
+        if credential.matches(host, org, repo):
             return credential
     return None
 
@@ -99,9 +101,8 @@ def _get_api_url(host: str) -> str:
 
 
 async def fetch_raw_oidc_config(
-    repo_url: str, host: str, credential: models.GitHubAppCredentials
+    host: str, org: str, repo_name: str, credential: models.GitHubAppCredentials
 ) -> str:
-    _, org, repo_name = models.get_host_org_and_repo_from_url(repo_url)
     private_key = credential.private_key.encode('utf-8')
     jwt_token = _create_jwt(credential.app_id, private_key)
 
