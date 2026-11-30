@@ -35,6 +35,7 @@ def make_token_request():
         requested_repositories=None,
         issuer='https://token.actions.githubusercontent.com',
         repo_url='github.com/my-org/.github-oidc',
+        repo_name='.github-oidc',
         credential=None,
     ):
         return models.TokenRequest(
@@ -45,6 +46,7 @@ def make_token_request():
             requested_repositories=requested_repositories,
             issuer=issuer,
             repo_url=repo_url,
+            repo_name=repo_name,
             credential=credential or unittest.mock.MagicMock(),
         )
 
