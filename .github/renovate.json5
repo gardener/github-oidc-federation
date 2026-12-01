@@ -1,0 +1,46 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+    ':semanticCommitsDisabled',
+    // this preset makes automerge work with
+    // the Prow/tide merge gate used across gardener repos instead of GitHub's
+    // native automerge.
+    'github>gardener/ci-infra//config/renovate/automerge-with-tide.json5',
+  ],
+  labels: [
+    'kind/enhancement',
+    'renovate',
+  ],
+  // Let a new release settle before proposing it — guards against a freshly
+  // compromised or yanked version being pulled into the key-holding image.
+  minimumReleaseAge: '7 days',
+  // Security advisories bypass the release-age delay and are surfaced at once.
+  vulnerabilityAlerts: {
+    minimumReleaseAge: null,
+  },
+  // Keep uv.lock fresh (transitive bumps, hash refresh) even without a
+  // pyproject.toml change.
+  lockFileMaintenance: {
+    enabled: true,
+  },
+  packageRules: [
+    // Major bumps can break behaviour — require explicit approval via the
+    // dependency dashboard before a PR is opened.
+    {
+      matchUpdateTypes: [
+        'major',
+      ],
+      dependencyDashboardApproval: true,
+    },
+    // Patch and digest updates are low-risk; merge automatically (via tide).
+    {
+      matchUpdateTypes: [
+        'patch',
+        'digest',
+        'pinDigest',
+      ],
+      automerge: true,
+    },
+  ],
+}
