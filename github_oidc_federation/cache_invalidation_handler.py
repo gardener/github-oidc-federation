@@ -9,10 +9,19 @@ import ssl
 import aiohttp
 import aiohttp.web
 
+import github_oidc_federation.github_api as github_api
 import github_oidc_federation.http_client as http_client
+import github_oidc_federation.jwt_verifier as jwt_verifier
 import github_oidc_federation.oidc_config as oidc_config
 
 logger = logging.getLogger(__name__)
+
+
+def clear_all_caches() -> None:
+    oidc_config.clear_config_cache()
+    jwt_verifier._fetch_public_key.cache_clear()
+    github_api._get_installation_id_for_org.cache_clear()
+
 
 _OIDC_CONFIG_FILENAME = 'oidc-federation.yaml'
 
@@ -148,7 +157,7 @@ async def invalidate_cache(request: aiohttp.web.Request) -> aiohttp.web.Response
         else:
             logger.warning('K8s service account not available — skipping cache broadcast')
 
-    oidc_config.clear_config_cache()
-    logger.info('OIDC config cache cleared')
+    clear_all_caches()
+    logger.info('config, JWKS and installation-id caches cleared')
 
     return aiohttp.web.Response(status=204)
