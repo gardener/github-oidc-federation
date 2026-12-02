@@ -11,6 +11,9 @@ import github_oidc_federation.http_client as http_client
 
 logger = logging.getLogger(__name__)
 
+# Bound the issuer-key cache so a revoked key is not honored past rotation.
+_TRUST_ANCHOR_TTL = 60 * 15  # 15 minutes
+
 
 def extract_issuer(raw_jwt: str) -> str:
     decoded_jwt = jwt.decode(jwt=raw_jwt, options={'verify_signature': False})
@@ -25,8 +28,26 @@ async def verify_jwt(raw_jwt: str, issuer: str, audience: str) -> dict:
     kid = unverified_header.get('kid')
     public_key = await _fetch_public_key(issuer, kid)
 
+    claims = _try_decode(raw_jwt, public_key, issuer, audience)
+    if claims is None:
+        # Cached key failed — the issuer may have rotated it. Refetch once.
+        _fetch_public_key.cache_invalidate(issuer, kid)
+        refetched_key = await _fetch_public_key(issuer, kid)
+        if refetched_key == public_key:
+            raise aiohttp.web.HTTPUnauthorized(reason='Token verification failed')
+        claims = _try_decode(raw_jwt, refetched_key, issuer, audience)
+        if claims is None:
+            raise aiohttp.web.HTTPUnauthorized(reason='Token verification failed')
+
+    if not claims.get('sub'):
+        raise aiohttp.web.HTTPBadRequest(reason='Missing sub claim in token')
+
+    return claims
+
+
+def _try_decode(raw_jwt: str, public_key, issuer: str, audience: str) -> dict | None:
     try:
-        claims = jwt.decode(
+        return jwt.decode(
             jwt=raw_jwt,
             key=public_key,
             algorithms=['RS256'],
@@ -36,15 +57,10 @@ async def verify_jwt(raw_jwt: str, issuer: str, audience: str) -> dict:
         )
     except Exception as e:
         logger.error(e)
-        raise aiohttp.web.HTTPUnauthorized(reason='Token verification failed')
-
-    if not claims.get('sub'):
-        raise aiohttp.web.HTTPBadRequest(reason='Missing sub claim in token')
-
-    return claims
+        return None
 
 
-@async_lru.alru_cache(maxsize=2048, ttl=60 * 60 * 24)  # 24 hours
+@async_lru.alru_cache(maxsize=2048, ttl=_TRUST_ANCHOR_TTL)
 async def _fetch_public_key(issuer: str, kid: str):
     try:
         openid_configuration_response = await http_client.fetch_with_retries(

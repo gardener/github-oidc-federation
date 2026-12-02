@@ -13,6 +13,9 @@ import github_oidc_federation.models as models
 
 logger = logging.getLogger(__name__)
 
+# Bound the org→installation-id cache to the same window as the config cache.
+_TRUST_ANCHOR_TTL = 60 * 15  # 15 minutes
+
 
 def find_credential(
     repo_url: str,
@@ -65,7 +68,7 @@ def _create_jwt(app_id: int, private_key: bytes) -> str:
     )
 
 
-@async_lru.alru_cache(ttl=60 * 60 * 24)  # 24 hours
+@async_lru.alru_cache(ttl=_TRUST_ANCHOR_TTL)
 async def _get_installation_id_for_org(
     host: str,
     org: str,
