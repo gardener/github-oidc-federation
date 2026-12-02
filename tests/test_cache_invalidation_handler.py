@@ -5,6 +5,9 @@ import pytest
 
 import github_oidc_federation.app as app_module
 import github_oidc_federation.cache_invalidation_handler as cache_invalidation_handler
+import github_oidc_federation.github_api as github_api
+import github_oidc_federation.jwt_verifier as jwt_verifier
+import github_oidc_federation.oidc_config as oidc_config
 
 
 WEBHOOK_SECRET = 'test-webhook-secret'
@@ -23,8 +26,8 @@ def _sign(body: bytes, secret: str = WEBHOOK_SECRET) -> str:
 @pytest.fixture
 def clear_cache_mock():
     with unittest.mock.patch.object(
-        cache_invalidation_handler.oidc_config,
-        'clear_config_cache',
+        cache_invalidation_handler,
+        'clear_all_caches',
     ) as m:
         yield m
 
@@ -164,3 +167,49 @@ async def test_signed_internal_broadcast_clears_without_rebroadcast(client, clea
     assert resp.status == 204
     clear_cache_mock.assert_called_once()
     broadcast_mock.assert_not_called()
+
+
+# --- f006: clear_all_caches clears all three trust/config caches ---
+
+
+def test_clear_all_caches_clears_config_jwks_and_installation_id():
+    with (
+        unittest.mock.patch.object(oidc_config, 'clear_config_cache') as cfg,
+        unittest.mock.patch.object(jwt_verifier._fetch_public_key, 'cache_clear') as jwks,
+        unittest.mock.patch.object(github_api._get_installation_id_for_org, 'cache_clear') as inst,
+    ):
+        cache_invalidation_handler.clear_all_caches()
+
+    cfg.assert_called_once()
+    jwks.assert_called_once()
+    inst.assert_called_once()
+
+
+async def test_invalidate_cache_endpoint_flushes_all_three_caches(aiohttp_client):
+    # End-to-end: a signed config-touching push through /invalidate-cache must
+    # flush all three real caches (not just config). Build the app without the
+    # clear_all_caches mock so the real clear path runs.
+    application = app_module.build_app(
+        github_app_credentials=[],
+        expected_audience='github-oidc-federation',
+        k8s_sa_token=None,
+        k8s_namespace=None,
+        webhook_secret=WEBHOOK_SECRET,
+    )
+    client = await aiohttp_client(application)
+
+    with (
+        unittest.mock.patch.object(oidc_config, 'clear_config_cache') as cfg,
+        unittest.mock.patch.object(jwt_verifier._fetch_public_key, 'cache_clear') as jwks,
+        unittest.mock.patch.object(github_api._get_installation_id_for_org, 'cache_clear') as inst,
+    ):
+        resp = await client.post(
+            '/invalidate-cache',
+            data=CONFIG_PUSH_BODY,
+            headers={'X-Hub-Signature-256': _sign(CONFIG_PUSH_BODY)},
+        )
+
+    assert resp.status == 204
+    cfg.assert_called_once()
+    jwks.assert_called_once()
+    inst.assert_called_once()
