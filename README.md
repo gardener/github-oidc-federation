@@ -62,11 +62,11 @@ The permission names are expected to be in kebab-case format.
 ## Usage in GitHub Actions
 
 To generate a short-lived GitHub access token from within GitHub Actions, please use the available
-[gardener/cc-utils/.github/actions/github-auth@master](https://github.com/gardener/cc-utils/tree/master/.github/actions/github-auth)
+[gardener/cc-utils/.github/actions/github-auth@v1](https://github.com/gardener/cc-utils/tree/v1/.github/actions/github-auth)
 Action. Example:
 
 ```yaml
-- uses: gardener/cc-utils/.github/actions/github-auth@master
+- uses: gardener/cc-utils/.github/actions/github-auth@v1
   id: token
   with:
     token-server: ${{ vars.FEDERATED_GITHUB_ACCESS_TOKEN_SERVER }}
