@@ -164,3 +164,40 @@ async def test_signed_internal_broadcast_clears_without_rebroadcast(client, clea
     assert resp.status == 204
     clear_cache_mock.assert_called_once()
     broadcast_mock.assert_not_called()
+
+
+# --- f016: _push_affects_oidc_config fails open on incomplete payloads ---
+
+
+def test_push_affects_normal_push_touching_config():
+    payload = {'commits': [{'modified': ['oidc-federation.yaml']}], 'head_commit': {}}
+    assert cache_invalidation_handler._push_affects_oidc_config(payload) is True
+
+
+def test_push_affects_normal_push_not_touching_config_skips():
+    payload = {
+        'commits': [{'modified': ['README.md']}],
+        'head_commit': {'modified': ['README.md']},
+    }
+    assert cache_invalidation_handler._push_affects_oidc_config(payload) is False
+
+
+def test_push_affects_force_push_invalidates():
+    # force-push: commits array empty, `forced` set — must not be treated as "untouched"
+    payload = {'forced': True, 'commits': [], 'head_commit': None}
+    assert cache_invalidation_handler._push_affects_oidc_config(payload) is True
+
+
+def test_push_affects_head_commit_touches_config():
+    # commits array does not mention the file, but head_commit does
+    payload = {
+        'commits': [],
+        'head_commit': {'modified': ['oidc-federation.yaml']},
+    }
+    assert cache_invalidation_handler._push_affects_oidc_config(payload) is True
+
+
+def test_push_affects_empty_payload_invalidates():
+    # nothing to inspect (truncation / odd payload): cannot prove untouched → invalidate
+    payload = {'commits': [], 'head_commit': None}
+    assert cache_invalidation_handler._push_affects_oidc_config(payload) is True

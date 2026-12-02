@@ -96,12 +96,25 @@ async def _broadcast_to_siblings(namespace: str, sa_token: str, webhook_secret: 
     await asyncio.gather(*(_invalidate_sibling(ip, webhook_secret) for ip in ips))
 
 
+def _commit_touches_config(commit: dict) -> bool:
+    changed = commit.get('added', []) + commit.get('modified', []) + commit.get('removed', [])
+    return any(_OIDC_CONFIG_FILENAME in f for f in changed)
+
+
 def _push_affects_oidc_config(payload: dict) -> bool:
-    for commit in payload.get('commits', []):
-        changed = commit.get('added', []) + commit.get('modified', []) + commit.get('removed', [])
-        if any(_OIDC_CONFIG_FILENAME in f for f in changed):
-            return True
-    return False
+    if payload.get('forced'):
+        return True
+
+    commits = payload.get('commits')
+    head_commit = payload.get('head_commit')
+
+    # Can't prove the config was untouched → invalidate (fail-open).
+    if not commits and not head_commit:
+        return True
+
+    if head_commit and _commit_touches_config(head_commit):
+        return True
+    return any(_commit_touches_config(commit) for commit in commits or [])
 
 
 async def invalidate_cache(request: aiohttp.web.Request) -> aiohttp.web.Response:
