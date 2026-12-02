@@ -21,7 +21,7 @@ and subject/token claim to the allowed repositories and permissions. Example:
 ```yaml
 - issuer: https://token.actions.githubusercontent.com
   subject: repo:gardener/github-oidc-federation:ref:refs/heads/main
-  permissions: # can be omitted for full access
+  permissions: # required: only the permissions listed here are granted
     contents: read
   repositories: # can be omitted for global organization access
     - github-oidc-federation
@@ -29,6 +29,8 @@ and subject/token claim to the allowed repositories and permissions. Example:
   principals:
     - repository: gardener/github-oidc-federation
       ref: refs/heads/foo
+  permissions:
+    contents: read
 ```
 
 ## Token Request

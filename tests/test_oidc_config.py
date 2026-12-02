@@ -70,14 +70,95 @@ def test_parse_raw_oidc_config_invalid_yaml_raises_http_500():
         oidc_config._parse_raw_oidc_config('not: valid: yaml: [[[')
 
 
-def test_parse_raw_oidc_config_missing_required_field_raises_http_500():
+# --- f005: bounded parsing (reject merge keys / aliases, cap size) ---
+
+
+def test_parse_raw_oidc_config_rejects_merge_keys():
+    raw = """
+- &base
+  issuer: https://example.com
+  subject: repo:a/b:ref:refs/heads/main
+  permissions:
+    contents: read
+- <<: *base
+  subject: repo:c/d:ref:refs/heads/main
+"""
+    with pytest.raises(aiohttp.web.HTTPInternalServerError):
+        oidc_config._parse_raw_oidc_config(raw)
+
+
+def test_parse_raw_oidc_config_rejects_inline_merge_keys():
+    # A merge key with an inline literal (no alias) must also be rejected:
+    # PyYAML handles `<<` structurally before the merge-tag constructor, so the
+    # alias guard alone does not catch this form.
     raw = """
 - issuer: https://example.com
+  subject: repo:a/b:ref:refs/heads/main
+  <<: {permissions: {contents: read}}
+"""
+    with pytest.raises(aiohttp.web.HTTPInternalServerError):
+        oidc_config._parse_raw_oidc_config(raw)
+
+
+def test_parse_raw_oidc_config_rejects_aliases():
+    raw = """
+- issuer: &iss https://example.com
+  subject: repo:a/b:ref:refs/heads/main
+  permissions:
+    contents: read
+- issuer: *iss
+  subject: repo:c/d:ref:refs/heads/main
   permissions:
     contents: read
 """
     with pytest.raises(aiohttp.web.HTTPInternalServerError):
         oidc_config._parse_raw_oidc_config(raw)
+
+
+def test_parse_raw_oidc_config_rejects_oversized_input():
+    raw = '# padding\n' * (oidc_config._MAX_CONFIG_BYTES // 10 + 1)
+    assert len(raw.encode('utf-8')) > oidc_config._MAX_CONFIG_BYTES
+    with pytest.raises(aiohttp.web.HTTPInternalServerError):
+        oidc_config._parse_raw_oidc_config(raw)
+
+
+# --- f007: per-entry fault isolation ---
+
+
+def test_parse_raw_oidc_config_skips_invalid_entry_serves_rest():
+    # 2nd of 3 entries omits the required `permissions` field.
+    raw = """
+- issuer: https://a.example.com
+  subject: repo:a/b:ref:refs/heads/main
+  permissions:
+    contents: read
+- issuer: https://b.example.com
+  subject: repo:c/d:ref:refs/heads/main
+- issuer: https://c.example.com
+  subject: repo:e/f:ref:refs/heads/main
+  permissions:
+    contents: write
+"""
+    entries = oidc_config._parse_raw_oidc_config(raw)
+    assert len(entries) == 2
+    assert entries[0].issuer == 'https://a.example.com'
+    assert entries[1].issuer == 'https://c.example.com'
+
+
+def test_parse_raw_oidc_config_all_invalid_returns_empty_not_500():
+    raw = """
+- issuer: https://a.example.com
+  subject: repo:a/b:ref:refs/heads/main
+- issuer: https://b.example.com
+  subject: repo:c/d:ref:refs/heads/main
+"""
+    entries = oidc_config._parse_raw_oidc_config(raw)
+    assert entries == []
+
+
+def test_parse_raw_oidc_config_top_level_not_a_list_raises_http_500():
+    with pytest.raises(aiohttp.web.HTTPInternalServerError):
+        oidc_config._parse_raw_oidc_config('issuer: https://example.com')
 
 
 # --- _entry_matches_claims ---
