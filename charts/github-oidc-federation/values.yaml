@@ -1,6 +1,11 @@
 image:
   repository: europe-docker.pkg.dev/gardener-project/releases/github-oidc-federation
   tag: latest
+# Operator-side allowlist of trusted OIDC issuer URLs. Only issuers listed here
+# are dereferenced during token verification — fail-closed: if this is empty,
+# every verification fails. REQUIRED in productive deployments. Set the concrete
+# issuer URLs in your deployment's own values
+allowedIssuers: []
 gateway:
   className: ""
   annotations: {}
