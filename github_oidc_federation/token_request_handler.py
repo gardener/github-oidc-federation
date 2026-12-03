@@ -18,6 +18,7 @@ async def request_token(request: aiohttp.web.Request) -> aiohttp.web.Response:
     allowed_hosts: set[str] = request.app['allowed_hosts']
     credentials = request.app['github_app_credentials']
     audience: str = request.app['expected_audience']
+    allowed_issuers = request.app['allowed_issuers']
 
     body = await request.json()
     token_request: models.TokenRequest = _resolve_request(body, allowed_hosts, credentials)
@@ -25,7 +26,9 @@ async def request_token(request: aiohttp.web.Request) -> aiohttp.web.Response:
         token_request, credentials
     )
 
-    claims = await jwt_verifier.verify_jwt(token_request.raw_jwt, token_request.issuer, audience)
+    claims = await jwt_verifier.verify_jwt(
+        token_request.raw_jwt, token_request.issuer, audience, allowed_issuers
+    )
 
     oidc_config.find_matching_entry(
         token_request, oidc_federation_config, claims, _is_request_authorized

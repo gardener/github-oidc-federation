@@ -27,6 +27,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--github-app-credentials-path', default='/secrets')
     parser.add_argument('--expected-audience', default='github-oidc-federation')
     parser.add_argument('--webhook-secret-path', default='/webhook-secret/token')
+    parser.add_argument(
+        '--allowed-issuer',
+        action='append',
+        default=[],
+        dest='allowed_issuers',
+        help='operator-allowlisted OIDC issuer URL (repeatable); only these may be dereferenced',
+    )
 
     return parser.parse_args()
 
@@ -89,9 +96,16 @@ def run_app() -> None:
             'webhook secret not found — /invalidate-cache will reject all requests',
         )
 
+    allowed_issuers = tuple(parsed_arguments.allowed_issuers)
+    if not allowed_issuers:
+        logger.warning(
+            'no --allowed-issuer configured — every token verification will fail closed',
+        )
+
     app = build_app(
         github_app_credentials=github_app_credentials,
         expected_audience=parsed_arguments.expected_audience,
+        allowed_issuers=allowed_issuers,
         k8s_sa_token=k8s_sa_token,
         k8s_namespace=k8s_namespace,
         webhook_secret=webhook_secret,
@@ -102,6 +116,7 @@ def run_app() -> None:
 def build_app(
     github_app_credentials: list[models.GitHubAppCredentials],
     expected_audience: str,
+    allowed_issuers: collections.abc.Sequence[str] = (),
     k8s_sa_token: str | None = None,
     k8s_namespace: str | None = None,
     webhook_secret: str | None = None,
@@ -116,6 +131,7 @@ def build_app(
     app['allowed_hosts'] = set(c.host for c in github_app_credentials)
     app['github_app_credentials'] = github_app_credentials
     app['expected_audience'] = expected_audience
+    app['allowed_issuers'] = tuple(allowed_issuers)
     app['k8s_sa_token'] = k8s_sa_token
     app['k8s_namespace'] = k8s_namespace
     app['webhook_secret'] = webhook_secret
