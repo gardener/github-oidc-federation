@@ -13,6 +13,12 @@ spec:
         role: github-oidc-federation
     spec:
       serviceAccountName: github-oidc-federation
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: github-oidc-federation
           image: {{ include "image" .Values.image }}
@@ -20,6 +26,15 @@ spec:
             - --productive
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
           env:
             - name: POD_IP
               valueFrom:
@@ -29,12 +44,17 @@ spec:
             requests:
               memory: 256Mi
               cpu: 250m
+            limits:
+              memory: 512Mi
+              cpu: "1"
           volumeMounts:
             - name: github-oidc-federation
               mountPath: /secrets
             - name: webhook-secret
               mountPath: /webhook-secret
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: github-oidc-federation
           secret:
@@ -42,6 +62,8 @@ spec:
         - name: webhook-secret
           secret:
             secretName: github-oidc-federation-webhook
+        - name: tmp
+          emptyDir: {}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone

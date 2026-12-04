@@ -8,6 +8,10 @@ RUN --mount=type=bind,source=.,target=/src,rw \
          -o /usr/local/share/ca-certificates/SAPNetCA_G2_2.crt \
     && update-ca-certificates \
     && sed -i 's/-.*$//' /src/VERSION \
-    && pip3 install --no-cache-dir --prefer-binary --break-system-packages /src
+    && pip3 install --no-cache-dir --prefer-binary --break-system-packages /src \
+    && addgroup -g 10001 app \
+    && adduser -D -u 10001 -G app app
+
+USER 10001:10001
 
 ENTRYPOINT ["python3", "-m", "github_oidc_federation.app"]
