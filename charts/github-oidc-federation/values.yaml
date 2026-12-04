@@ -12,3 +12,6 @@ networkPolicy:
   gatewayController:
     enabled: true
     namespace: envoy-gateway-system
+  egress:
+    # CIDR reachable on 443 for the Kubernetes API server (sibling-pod lookup).
+    apiServerCIDR: 100.64.0.0/13
