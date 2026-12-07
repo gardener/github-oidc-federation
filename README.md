@@ -31,6 +31,27 @@ and subject/token claim to the allowed repositories and permissions. Example:
       ref: refs/heads/foo
 ```
 
+### Pinning by immutable id
+
+A `principals` entry may match on any claim present in the OIDC token. Prefer
+the immutable `repository_id` (and `repository_owner_id`) over the mutable
+`repository`/`repository_owner` names: a repository that is renamed or deleted
+frees its name for reuse, and a new repository created under the old name would
+otherwise inherit the stale entry. GitHub delivers these id claims as strings,
+so quote them in the config:
+
+```yaml
+- issuer: https://token.actions.githubusercontent.com
+  principals:
+    - repository: gardener/github-oidc-federation # kept for readability
+      repository_id: '123456' # authoritative: survives a rename, rejects a reused name
+  permissions:
+    contents: read
+```
+
+Pinning both the name and the id requires both to match, so a reused name under
+a new id no longer matches the entry.
+
 ## Token Request
 
 To request a short-lived GitHub access token, a POST request to the `/token-exchange` endpoint must
