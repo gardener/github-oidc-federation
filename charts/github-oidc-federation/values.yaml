@@ -12,3 +12,10 @@ networkPolicy:
   gatewayController:
     enabled: true
     namespace: envoy-gateway-system
+# The ServiceAccount + pods-list Role/RoleBinding the service needs for the
+# sibling-pod cache broadcast. Kept here so the least-privilege definition is
+# reviewable and identical across clusters. Defaults to false because the deploy
+# pipeline lacks RBAC permissions and these are pre-created manually; set to true
+# on clusters where the chart may manage them.
+rbac:
+  create: false
