@@ -36,6 +36,18 @@ async def fetch_installation_token(token_request: models.TokenRequest, sub: str)
         private_key=private_key,
     )
 
+    json_body = {
+        'permissions': {
+            permission.replace('-', '_'): level
+            for permission, level in token_request.permissions.items()
+        },
+    }
+    # Never send repositories: null — that yields a token for ALL installation
+    # repositories. Omit the key entirely when no repositories are requested; the
+    # authorization layer guarantees this only happens for an opted-in "all" entry.
+    if token_request.requested_repositories:
+        json_body['repositories'] = token_request.requested_repositories
+
     token_res = await http_client.fetch_with_retries(
         url=f'{_get_api_url(token_request.host)}/app/installations/{installation_id}/access_tokens',
         method='POST',
@@ -44,13 +56,7 @@ async def fetch_installation_token(token_request: models.TokenRequest, sub: str)
             'Accept': 'application/vnd.github+json',
             'User-Agent': f'github-oidc-federation: {token_request.issuer}:{sub}',
         },
-        json_body={
-            'repositories': token_request.requested_repositories,
-            'permissions': {
-                permission.replace('-', '_'): level
-                for permission, level in token_request.permissions.items()
-            },
-        },
+        json_body=json_body,
         timeout=10.0,
     )
     return token_res.to_json()

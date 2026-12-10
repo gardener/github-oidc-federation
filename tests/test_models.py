@@ -75,6 +75,96 @@ def test_oidc_federation_entry_empty_permissions_allowed():
     assert entry.permissions == {}
 
 
+# --- identity floor ---
+
+
+def test_entry_rejects_empty_principal_dict():
+    with pytest.raises(ValueError, match='identity'):
+        models.OidcFederationEntry(
+            issuer='https://example.com', subject=None,
+            permissions={'contents': models.PermissionLevel.READ},
+            repositories=None, principals=[{}],
+        )
+
+
+def test_entry_rejects_principal_without_identity_claim():
+    with pytest.raises(ValueError, match='identity'):
+        models.OidcFederationEntry(
+            issuer='https://example.com', subject=None,
+            permissions={'contents': models.PermissionLevel.READ},
+            repositories=None, principals=[{'ref': 'refs/heads/main'}],
+        )
+
+
+def test_entry_accepts_principal_with_identity_and_context_claim():
+    entry = models.OidcFederationEntry(
+        issuer='https://example.com', subject=None,
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories=None,
+        principals=[{'repository': 'org/repo', 'ref': 'refs/heads/main'}],
+    )
+    assert entry.principals[0]['repository'] == 'org/repo'
+
+
+def test_entry_accepts_principal_pinning_only_repository_id():
+    entry = models.OidcFederationEntry(
+        issuer='https://example.com', subject=None,
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories=None, principals=[{'repository_id': '123'}],
+    )
+    assert entry.principals[0]['repository_id'] == '123'
+
+
+# --- repositories: all sentinel ---
+
+
+def test_entry_repositories_all_sentinel_sets_flag():
+    entry = models.OidcFederationEntry(
+        issuer='https://example.com', subject='repo:o/r:ref:refs/heads/main',
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories='all', principals=None,
+    )
+    assert entry.repositories_all is True
+    assert entry.repositories is None
+
+
+def test_entry_repositories_all_sentinel_case_insensitive():
+    entry = models.OidcFederationEntry(
+        issuer='https://example.com', subject='repo:o/r:ref:refs/heads/main',
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories='  ALL ', principals=None,
+    )
+    assert entry.repositories_all is True
+
+
+def test_entry_repositories_unknown_scalar_raises():
+    with pytest.raises(ValueError, match='repositories'):
+        models.OidcFederationEntry(
+            issuer='https://example.com', subject='repo:o/r:ref:refs/heads/main',
+            permissions={'contents': models.PermissionLevel.READ},
+            repositories='everything', principals=None,
+        )
+
+
+def test_entry_repositories_list_named_all_is_not_sentinel():
+    entry = models.OidcFederationEntry(
+        issuer='https://example.com', subject='repo:o/r:ref:refs/heads/main',
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories=['all'], principals=None,
+    )
+    assert entry.repositories_all is False
+    assert entry.repositories == ['all']
+
+
+def test_entry_repositories_none_leaves_flag_false():
+    entry = models.OidcFederationEntry(
+        issuer='https://example.com', subject='repo:o/r:ref:refs/heads/main',
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories=None, principals=None,
+    )
+    assert entry.repositories_all is False
+
+
 # --- GitHubAppCredentials.matches ---
 
 

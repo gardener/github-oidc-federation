@@ -27,6 +27,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--github-app-credentials-path', default='/secrets')
     parser.add_argument('--expected-audience', default='github-oidc-federation')
     parser.add_argument('--webhook-secret-path', default='/webhook-secret/token')
+    parser.add_argument('--strict-claims-org', action='store_true', default=False)
+    parser.add_argument('--strict-run-context', action='store_true', default=False)
 
     return parser.parse_args()
 
@@ -95,6 +97,8 @@ def run_app() -> None:
         k8s_sa_token=k8s_sa_token,
         k8s_namespace=k8s_namespace,
         webhook_secret=webhook_secret,
+        strict_claims_org=parsed_arguments.strict_claims_org,
+        strict_run_context=parsed_arguments.strict_run_context,
     )
     aiohttp.web.run_app(app, host=host, port=port)
 
@@ -105,6 +109,8 @@ def build_app(
     k8s_sa_token: str | None = None,
     k8s_namespace: str | None = None,
     webhook_secret: str | None = None,
+    strict_claims_org: bool = False,
+    strict_run_context: bool = False,
 ) -> aiohttp.web.Application:
     async def on_startup(_):
         http_client.SESSION = aiohttp.ClientSession()
@@ -119,6 +125,8 @@ def build_app(
     app['k8s_sa_token'] = k8s_sa_token
     app['k8s_namespace'] = k8s_namespace
     app['webhook_secret'] = webhook_secret
+    app['strict_claims_org'] = strict_claims_org
+    app['strict_run_context'] = strict_run_context
 
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)

@@ -23,12 +23,79 @@ and subject/token claim to the allowed repositories and permissions. Example:
   subject: repo:gardener/github-oidc-federation:ref:refs/heads/main
   permissions: # can be omitted for full access
     contents: read
-  repositories: # can be omitted for global organization access
+  repositories: # omitting this no longer grants org-wide access (see "Repository scope" below)
     - github-oidc-federation
 - issuer: https://token.actions.githubusercontent.com
   principals:
     - repository: gardener/github-oidc-federation
       ref: refs/heads/foo
+```
+
+### Pinning the run context on write grants
+
+The `repository` claim is identical across every ref, event, and environment a
+repository can emit — so a `principals` entry that pins only `repository` is
+honored for *any* workflow run of that repo, including feature branches. For a
+grant that includes any `write` (or `admin`) permission, additionally pin a
+run-context claim so the grant binds to the intended workflow, not merely the
+repository:
+
+```yaml
+- issuer: https://token.actions.githubusercontent.com
+  principals:
+    - repository: gardener/github-oidc-federation
+      ref: refs/heads/master # or job_workflow_ref / environment
+  permissions:
+    contents: write
+  repositories:
+    - github-oidc-federation
+```
+
+When the server runs with `--strict-run-context`, a write grant whose matched
+principal pins none of `ref` / `job_workflow_ref` / `environment` is denied;
+otherwise the mismatch is logged as a warning and allowed (so the config can be
+migrated before enforcement is turned on).
+
+### Repository scope and the `all` sentinel
+
+The `repositories` field scopes the issued token to specific repositories.
+Omitting it, or giving an empty list, no longer grants an organization-wide
+token — that is denied. To intentionally issue a token valid for **all**
+installation repositories, set the explicit sentinel:
+
+```yaml
+- issuer: https://token.actions.githubusercontent.com
+  principals:
+    - repository: gardener/some-org-wide-tool
+      ref: refs/heads/main
+  permissions:
+    contents: read
+  repositories: all # explicit opt-in to an organization-wide token
+```
+
+> [!NOTE]
+> Organization-level permissions (e.g. `repository-advisories`, any
+> `organization-*` permission) are installation-wide and take no repository
+> scope. Such an entry therefore cannot list `repositories` — it must set
+> `repositories: all` to be honored.
+
+### Cross-organization federation
+
+By default a token is honored only when its `repository_owner` claim matches the
+requested `organization`. An entry may opt into accepting tokens from a
+different owner with `allow_cross_org: true`. When the server runs with
+`--strict-claims-org`, a mismatch without this opt-in is denied; otherwise it is
+logged and allowed.
+
+```yaml
+- issuer: https://token.actions.githubusercontent.com
+  principals:
+    - repository: kubernetes/documentation
+  permissions:
+    contents: read
+  repositories:
+    - documentation
+  allow_cross_org: true
 ```
 
 ## Token Request

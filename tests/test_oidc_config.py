@@ -80,12 +80,28 @@ def test_parse_raw_oidc_config_missing_required_field_raises_http_500():
         oidc_config._parse_raw_oidc_config(raw)
 
 
+def test_parse_raw_oidc_config_rejects_repositories_all_input_key():
+    # repositories_all is an internal flag — the only way to opt into an
+    # org-wide token is the `repositories: all` scalar. A config that sets the
+    # internal key directly must be rejected (it hides from a reviewer grepping
+    # for "repositories: all").
+    raw = """
+- issuer: https://example.com
+  subject: repo:org/repo:ref:refs/heads/main
+  permissions:
+    contents: read
+  repositories_all: true
+"""
+    with pytest.raises(aiohttp.web.HTTPInternalServerError):
+        oidc_config._parse_raw_oidc_config(raw)
+
+
 # --- _entry_matches_claims ---
 
 
 def test_entry_matches_claims_matching_subject():
     entry = _create_entry(subject=SUBJECT)
-    assert oidc_config._entry_matches_claims(entry, {'sub': SUBJECT})
+    assert oidc_config._entry_matches_claims(entry, {'sub': SUBJECT}) is not None
 
 
 def test_entry_matches_claims_non_matching_subject():
@@ -125,7 +141,25 @@ def test_entry_matches_claims_principals_one_of_multiple_matches():
 
 # --- find_matching_entry ---
 
-_always_authorized = lambda req, entry: True  # noqa: E731
+_always_authorized = lambda req, entry, principal: True  # noqa: E731
+
+
+def test_entry_matches_claims_returns_matching_principal():
+    entry = _create_entry(
+        subject=None, principals=[{'repository': 'org/a'}, {'repository': 'org/repo'}]
+    )
+    matched = oidc_config._entry_matches_claims(entry, {'repository': 'org/repo'})
+    assert matched == {'repository': 'org/repo'}
+
+
+def test_entry_matches_claims_subject_only_returns_empty_dict():
+    entry = _create_entry(subject=SUBJECT, principals=None)
+    assert oidc_config._entry_matches_claims(entry, {'sub': SUBJECT}) == {}
+
+
+def test_entry_matches_claims_no_match_returns_none():
+    entry = _create_entry(subject=None, principals=[{'repository': 'org/other'}])
+    assert oidc_config._entry_matches_claims(entry, {'repository': 'org/repo'}) is None
 
 
 def test_find_matching_entry_finds_match(make_token_request):
@@ -165,7 +199,7 @@ def test_find_matching_entry_skips_unauthorized_entry(make_token_request):
     entry_a = _create_entry(subject=SUBJECT, repositories=['repo-a'])
     entry_b = _create_entry(subject=SUBJECT, repositories=['repo-b'])
 
-    def is_authorized(r, e):
+    def is_authorized(r, e, p):
         return e.repositories and all(repo in e.repositories for repo in r.requested_repositories)
 
     result = oidc_config.find_matching_entry(
