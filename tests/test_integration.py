@@ -111,6 +111,7 @@ async def client(aiohttp_client, jwks):
     application = app_module.build_app(
         github_app_credentials=[credential],
         expected_audience=AUDIENCE,
+        allowed_issuers=(ISSUER,),
     )
 
     def _mock_fetch_side_effect(url, **_):
