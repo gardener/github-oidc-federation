@@ -247,7 +247,27 @@ async def test_fetch_installation_token_passes_permissions_and_repos(token_reque
     assert call_args['json_body']['permissions'] == {'contents': 'read'}
 
 
-async def test_fetch_installation_token_replaces_hyphens_in_permission_names(token_request):
+async def test_fetch_installation_token_omits_repositories_when_unset(token_request):
+    token_request.requested_repositories = None
+    call_args = {}
+
+    def _side_effect(url, **kwargs):
+        if '/orgs/' in url:
+            return _mock_response({'id': 5})
+        call_args.update(kwargs)
+        return _mock_response({'token': 'tok'})
+
+    with (
+        unittest.mock.patch(
+            'github_oidc_federation.github_api.http_client.fetch_with_retries',
+            new=unittest.mock.AsyncMock(side_effect=_side_effect),
+        ),
+        unittest.mock.patch('github_oidc_federation.github_api._create_jwt', return_value='jwt'),
+    ):
+        await github_api.fetch_installation_token(token_request, sub='sub')
+
+    assert 'repositories' not in call_args['json_body']
+    assert call_args['json_body']['permissions'] == {'contents': 'read'}
     token_request.permissions = {'secret-scanning': 'read'}
     call_args = {}
 
