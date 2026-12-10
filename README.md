@@ -111,16 +111,19 @@ stringData:
 
 - Python `3.12` or greater is installed (qualification is always done using the Python3 version from
   `alpine:edge`)
-- (optional) Create a new [virtual env](https://docs.python.org/3/library/venv.html) in your local
-  repository and activate it:
-  ```bash
-  python3 -m venv venv
-  source venv/bin/activate
-  ```
-- Install Python dependencies:
+- [`uv`](https://docs.astral.sh/uv/) is installed — it manages the virtual environment and resolves
+  dependencies from the hash-pinned `uv.lock`
+- Install Python dependencies (creates a local `.venv` from `uv.lock`):
   ```bash
   # assuming the PWD is the repository root
-  pip3 install --upgrade -r requirements.txt
+  uv sync
+  ```
+  Dependencies are declared in `pyproject.toml` and locked, with SHA256 hashes, in `uv.lock`. The
+  image build installs exclusively from this lockfile, so a compromised upstream artifact fails the
+  build instead of being installed. After changing a dependency in `pyproject.toml`, regenerate the
+  lockfile with:
+  ```bash
+  uv lock
   ```
 - Fill-in the `test/github-com.yaml` file with the GitHub App credentials and/or add similar files
   for the desired GitHub instances
@@ -129,5 +132,5 @@ stringData:
 
 ```bash
 # assuming the PWD is the repository root
-python3 app.py --github-app-credentials-path test
+uv run python3 -m github_oidc_federation.app --github-app-credentials-path test
 ```
