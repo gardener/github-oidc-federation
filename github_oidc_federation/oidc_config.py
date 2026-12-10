@@ -13,6 +13,35 @@ import github_oidc_federation.models as models
 
 logger = logging.getLogger(__name__)
 
+# Reject oversized configs before the YAML parser runs (real configs are a few KB).
+_MAX_CONFIG_BYTES = 256 * 1024
+
+
+class _SafeConfigLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            event = self.peek_event()
+            raise yaml.composer.ComposerError(
+                None,
+                None,
+                'YAML aliases are not allowed in oidc-federation config',
+                event.start_mark,
+            )
+        return super().compose_node(parent, index)
+
+    def flatten_mapping(self, node):
+        # PyYAML resolves `<<:` here, before any merge-tag constructor — the only
+        # place that catches both `<<: *x` and inline `<<: {...}`.
+        for key_node, _ in node.value:
+            if getattr(key_node, 'tag', None) == 'tag:yaml.org,2002:merge':
+                raise yaml.constructor.ConstructorError(
+                    None,
+                    None,
+                    'YAML merge keys (<<:) are not allowed in oidc-federation config',
+                    key_node.start_mark,
+                )
+        return super().flatten_mapping(node)
+
 
 async def retrieve_oidc_federation_config(
     token_request: models.TokenRequest,
@@ -96,18 +125,38 @@ def _entry_matches_claims(entry: models.OidcFederationEntry, claims: dict) -> bo
 
 
 def _parse_raw_oidc_config(oidc_federation_raw: str) -> list[models.OidcFederationEntry]:
+    if len(oidc_federation_raw.encode('utf-8')) > _MAX_CONFIG_BYTES:
+        logger.error(f'oidc-federation config exceeds {_MAX_CONFIG_BYTES} bytes; refusing to parse')
+        raise aiohttp.web.HTTPInternalServerError(
+            reason='Failed to parse oidc-federation cfg',
+        )
+
     try:
-        oidc_federation_config = [
-            dacite.from_dict(
-                data_class=models.OidcFederationEntry,
-                data=oidc_federation_entry,
-                config=dacite.Config(cast=[enum.Enum]),
-            )
-            for oidc_federation_entry in yaml.safe_load(oidc_federation_raw)
-        ]
+        # _SafeConfigLoader is a SafeLoader subclass; nosec B506 can't see the base.
+        raw_entries = yaml.load(oidc_federation_raw, Loader=_SafeConfigLoader)  # nosec B506
     except Exception as e:
         logger.error(e)
         raise aiohttp.web.HTTPInternalServerError(
             reason='Failed to parse oidc-federation cfg',
         )
+
+    if not isinstance(raw_entries, list):
+        logger.error(f'oidc-federation config is not a list (got {type(raw_entries).__name__})')
+        raise aiohttp.web.HTTPInternalServerError(
+            reason='Failed to parse oidc-federation cfg',
+        )
+
+    # Skip-and-log a malformed entry rather than failing the whole org's config.
+    oidc_federation_config = []
+    for index, oidc_federation_entry in enumerate(raw_entries):
+        try:
+            oidc_federation_config.append(
+                dacite.from_dict(
+                    data_class=models.OidcFederationEntry,
+                    data=oidc_federation_entry,
+                    config=dacite.Config(cast=[enum.Enum]),
+                )
+            )
+        except Exception as e:
+            logger.warning(f'skipping invalid oidc-federation entry at index {index}: {e}')
     return oidc_federation_config
