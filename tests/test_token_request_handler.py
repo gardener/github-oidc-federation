@@ -87,11 +87,22 @@ def test_validate_request_valid_passes():
 # --- _check_matching_repositories ---
 
 
-def test_check_matching_repositories_no_entry_repos_always_passes(make_token_request):
+def test_check_matching_repositories_falsy_entry_repos_now_denies(make_token_request):
     req = make_token_request(requested_repositories=['repo-a'])
     assert (
-        token_request_handler._check_matching_repositories(req, _entry({'contents': 'read'})) is True
+        token_request_handler._check_matching_repositories(req, _entry({'contents': 'read'}))
+        is False
     )
+
+
+def test_check_matching_repositories_repositories_all_allows_unscoped(make_token_request):
+    req = make_token_request(requested_repositories=['repo-a'])
+    entry = models.OidcFederationEntry(
+        issuer=ISSUER, subject='repo:org/repo:ref:refs/heads/main',
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories='all', principals=None,
+    )
+    assert token_request_handler._check_matching_repositories(req, entry) is True
 
 
 def test_check_matching_repositories_entry_repos_require_request_repos(make_token_request):
@@ -121,6 +132,99 @@ def test_check_matching_repositories_requested_not_in_entry_fails(make_token_req
             req, _entry({'contents': 'read'}, ['repo-a'])
         )
         is False
+    )
+
+
+# --- _check_claims_bound_to_org ---
+
+
+def test_claims_bound_to_org_owner_matches_org_passes(make_token_request):
+    req = make_token_request(organization='gardener')
+    claims = {'repository_owner': 'gardener', 'repository': 'gardener/x'}
+    assert (
+        token_request_handler._check_claims_bound_to_org(
+            req, _entry({'contents': 'read'}), claims, strict=True
+        )
+        is True
+    )
+
+
+def test_claims_bound_to_org_mismatch_strict_denies(make_token_request):
+    req = make_token_request(organization='gardener')
+    claims = {'repository_owner': 'evil', 'repository': 'evil/x'}
+    assert (
+        token_request_handler._check_claims_bound_to_org(
+            req, _entry({'contents': 'read'}), claims, strict=True
+        )
+        is False
+    )
+
+
+def test_claims_bound_to_org_mismatch_nonstrict_warns_and_passes(make_token_request):
+    req = make_token_request(organization='gardener')
+    claims = {'repository_owner': 'evil'}
+    assert (
+        token_request_handler._check_claims_bound_to_org(
+            req, _entry({'contents': 'read'}), claims, strict=False
+        )
+        is True
+    )
+
+
+def test_claims_bound_to_org_opt_in_allows_cross_org(make_token_request):
+    req = make_token_request(organization='gardener')
+    entry = models.OidcFederationEntry(
+        issuer=ISSUER, subject='repo:k/r:ref:refs/heads/main',
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories=None, principals=None, allow_cross_org=True,
+    )
+    claims = {'repository_owner': 'kubernetes'}
+    assert (
+        token_request_handler._check_claims_bound_to_org(req, entry, claims, strict=True) is True
+    )
+
+
+def test_claims_bound_to_org_fallback_to_repository_owner_segment(make_token_request):
+    req = make_token_request(organization='gardener')
+    claims = {'repository': 'gardener/x'}  # no repository_owner
+    assert (
+        token_request_handler._check_claims_bound_to_org(
+            req, _entry({'contents': 'read'}), claims, strict=True
+        )
+        is True
+    )
+
+
+def test_claims_bound_to_org_no_owner_strict_denies(make_token_request):
+    req = make_token_request(organization='gardener')
+    assert (
+        token_request_handler._check_claims_bound_to_org(
+            req, _entry({'contents': 'read'}), {'sub': 'x'}, strict=True
+        )
+        is False
+    )
+
+
+def test_claims_bound_to_org_no_owner_nonstrict_passes(make_token_request):
+    req = make_token_request(organization='gardener')
+    assert (
+        token_request_handler._check_claims_bound_to_org(
+            req, _entry({'contents': 'read'}), {'sub': 'x'}, strict=False
+        )
+        is True
+    )
+
+
+def test_claims_bound_to_org_owner_match_is_case_insensitive(make_token_request):
+    # GitHub owner names are case-insensitive; a case variant must still match
+    # (strict mode must not falsely deny, warn mode must not emit spurious noise).
+    req = make_token_request(organization='gardener')
+    claims = {'repository_owner': 'Gardener'}
+    assert (
+        token_request_handler._check_claims_bound_to_org(
+            req, _entry({'contents': 'read'}), claims, strict=True
+        )
+        is True
     )
 
 
@@ -194,29 +298,92 @@ def test_org_permissions_without_repo_scope_without_org_permission_passes(make_t
 # --- _is_request_authorized ---
 
 
-def test_is_request_authorized_fully_authorized(make_token_request):
-    req = make_token_request(permissions={'contents': 'read'}, requested_repositories=['repo-a'])
-    assert (
-        token_request_handler._is_request_authorized(
-            req, _entry({'contents': 'write'}, repositories=['repo-a'])
-        )
-        is True
+def test_run_context_write_entry_without_context_strict_denies():
+    entry = models.OidcFederationEntry(
+        issuer=ISSUER, subject=None,
+        permissions={'contents': models.PermissionLevel.WRITE},
+        repositories=['r'], principals=[{'repository': 'org/r'}],
     )
-
-
-def test_is_request_authorized_repository_mismatch(make_token_request):
-    req = make_token_request(permissions={'contents': 'read'}, requested_repositories=['repo-b'])
     assert (
-        token_request_handler._is_request_authorized(
-            req, _entry({'contents': 'write'}, repositories=['repo-a'])
+        token_request_handler._check_run_context_for_write(
+            entry, {'repository': 'org/r'}, strict=True
         )
         is False
     )
 
 
+def test_run_context_write_entry_without_context_nonstrict_passes():
+    entry = models.OidcFederationEntry(
+        issuer=ISSUER, subject=None,
+        permissions={'contents': models.PermissionLevel.WRITE},
+        repositories=['r'], principals=[{'repository': 'org/r'}],
+    )
+    assert (
+        token_request_handler._check_run_context_for_write(
+            entry, {'repository': 'org/r'}, strict=False
+        )
+        is True
+    )
+
+
+def test_run_context_write_entry_with_ref_pin_passes_strict():
+    entry = models.OidcFederationEntry(
+        issuer=ISSUER, subject=None,
+        permissions={'contents': models.PermissionLevel.WRITE},
+        repositories=['r'], principals=[{'repository': 'org/r', 'ref': 'refs/heads/main'}],
+    )
+    assert (
+        token_request_handler._check_run_context_for_write(
+            entry, {'repository': 'org/r', 'ref': 'refs/heads/main'}, strict=True
+        )
+        is True
+    )
+
+
+def test_run_context_read_only_entry_passes_strict():
+    entry = models.OidcFederationEntry(
+        issuer=ISSUER, subject=None,
+        permissions={'contents': models.PermissionLevel.READ},
+        repositories=['r'], principals=[{'repository': 'org/r'}],
+    )
+    assert (
+        token_request_handler._check_run_context_for_write(
+            entry, {'repository': 'org/r'}, strict=True
+        )
+        is True
+    )
+
+
+def test_run_context_subject_only_write_strict_denies():
+    entry = models.OidcFederationEntry(
+        issuer=ISSUER, subject='repo:o/r:ref:refs/heads/main',
+        permissions={'contents': models.PermissionLevel.WRITE},
+        repositories=['r'], principals=None,
+    )
+    assert token_request_handler._check_run_context_for_write(entry, {}, strict=True) is False
+
+
+def _authz(req, entry, principal=None, claims=None, strict_claims_org=False, strict_run_context=False):
+    return token_request_handler._is_request_authorized(
+        req, entry, principal if principal is not None else {'repository': 'my-org/r'},
+        claims if claims is not None else {'repository_owner': 'my-org'},
+        strict_claims_org, strict_run_context,
+    )
+
+
+def test_is_request_authorized_fully_authorized(make_token_request):
+    req = make_token_request(permissions={'contents': 'read'}, requested_repositories=['repo-a'])
+    assert _authz(req, _entry({'contents': 'write'}, repositories=['repo-a'])) is True
+
+
+def test_is_request_authorized_repository_mismatch(make_token_request):
+    req = make_token_request(permissions={'contents': 'read'}, requested_repositories=['repo-b'])
+    assert _authz(req, _entry({'contents': 'write'}, repositories=['repo-a'])) is False
+
+
 def test_is_request_authorized_permission_level_exceeded(make_token_request):
     req = make_token_request(permissions={'contents': 'admin'})
-    assert token_request_handler._is_request_authorized(req, _entry({'contents': 'read'})) is False
+    assert _authz(req, _entry({'contents': 'read'}, repositories=['repo-a'])) is False
 
 
 def test_is_request_authorized_org_permission_with_repo(make_token_request):
@@ -224,7 +391,19 @@ def test_is_request_authorized_org_permission_with_repo(make_token_request):
         permissions={'organization_secrets': 'read'},
         requested_repositories=['repo-a'],
     )
-    assert (
-        token_request_handler._is_request_authorized(req, _entry({'organization_secrets': 'admin'}))
-        is False
+    assert _authz(req, _entry({'organization_secrets': 'admin'}, repositories=['repo-a'])) is False
+
+
+def test_is_request_authorized_strict_run_context_denies_write_without_ref(make_token_request):
+    req = make_token_request(permissions={'contents': 'read'}, requested_repositories=['repo-a'])
+    entry = _entry({'contents': 'write'}, repositories=['repo-a'])
+    assert _authz(req, entry, strict_run_context=True) is False
+    assert _authz(req, entry, strict_run_context=False) is True
+
+
+def test_is_request_authorized_strict_claims_org_denies_mismatch(make_token_request):
+    req = make_token_request(
+        organization='gardener', permissions={'contents': 'read'}, requested_repositories=['repo-a']
     )
+    entry = _entry({'contents': 'write'}, repositories=['repo-a'])
+    assert _authz(req, entry, claims={'repository_owner': 'evil'}, strict_claims_org=True) is False

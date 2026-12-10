@@ -18,6 +18,12 @@ spec:
           image: {{ include "image" .Values.image }}
           args:
             - --productive
+            {{- if .Values.strictClaimsOrg }}
+            - --strict-claims-org
+            {{- end }}
+            {{- if .Values.strictRunContext }}
+            - --strict-run-context
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
           env:

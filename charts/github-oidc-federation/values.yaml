@@ -12,3 +12,8 @@ networkPolicy:
   gatewayController:
     enabled: true
     namespace: envoy-gateway-system
+# Authorization hardening. Both default off (warn-first): the service
+# logs violations but does not deny, so the live config can be migrated before
+# enforcement. Flip to true per shoot once the warn logs are clean.
+strictClaimsOrg: false   # require the token's repository_owner to match the requested org (unless an entry sets allow_cross_org)
+strictRunContext: false  # require write grants to pin a run-context claim (ref/job_workflow_ref/environment)

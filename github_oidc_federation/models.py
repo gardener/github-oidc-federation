@@ -4,6 +4,11 @@ import functools
 import typing
 
 
+_IDENTITY_CLAIMS = frozenset(
+    {'sub', 'repository', 'repository_owner', 'repository_id', 'repository_owner_id'}
+)
+
+
 @functools.total_ordering
 class PermissionLevel(enum.StrEnum):
     READ = 'read'
@@ -43,14 +48,30 @@ class OidcFederationEntry:
     issuer: str
     subject: str | None
     permissions: dict[str, PermissionLevel]
-    repositories: list[str] | None
+    repositories: list[str] | str | None
     principals: list[dict[str, str]] | None
+    repositories_all: bool = False
+    allow_cross_org: bool = False
 
     def __post_init__(self):
         if not self.subject and not self.principals:
             raise ValueError('Either subject or principals must be specified')
         if self.permissions and None in self.permissions.values():
             raise ValueError('Permission levels must not be None')
+        if isinstance(self.repositories, str):
+            if self.repositories.strip().lower() == 'all':
+                self.repositories_all = True
+                self.repositories = None
+            else:
+                raise ValueError(
+                    f'repositories scalar must be "all", got {self.repositories!r}'
+                )
+        for principal in self.principals or []:
+            if not (principal.keys() & _IDENTITY_CLAIMS):
+                raise ValueError(
+                    'each principal must pin at least one identity claim '
+                    f'({", ".join(sorted(_IDENTITY_CLAIMS))}), got {principal!r}'
+                )
 
 
 @dataclasses.dataclass(eq=False)

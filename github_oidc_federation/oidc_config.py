@@ -66,14 +66,17 @@ def find_matching_entry(
     oidc_federation_config: list[models.OidcFederationEntry],
     claims: dict,
     is_authorized: collections.abc.Callable[
-        ['models.TokenRequest', 'models.OidcFederationEntry'], bool
+        ['models.TokenRequest', 'models.OidcFederationEntry', dict], bool
     ],
 ) -> models.OidcFederationEntry:
     claims_matched = False
     for entry in oidc_federation_config:
-        if entry.issuer == token_request.issuer and _entry_matches_claims(entry, claims):
+        if entry.issuer != token_request.issuer:
+            continue
+        matched_principal = _entry_matches_claims(entry, claims)
+        if matched_principal is not None:
             claims_matched = True
-            if is_authorized(token_request, entry):
+            if is_authorized(token_request, entry, matched_principal):
                 return entry
     if claims_matched:
         raise aiohttp.web.HTTPForbidden(
@@ -90,23 +93,24 @@ def find_matching_entry(
     )
 
 
-def _entry_matches_claims(entry: models.OidcFederationEntry, claims: dict) -> bool:
+def _entry_matches_claims(entry: models.OidcFederationEntry, claims: dict) -> dict | None:
+    """Return the matching principal dict (``{}`` for a subject-only match), or
+    ``None`` when the entry does not match the claims."""
     if entry.subject and entry.subject != claims.get('sub'):
-        return False
+        return None
 
     if entry.principals:
-        return any(principal.items() <= claims.items() for principal in entry.principals)
-    return True
+        for principal in entry.principals:
+            if principal.items() <= claims.items():
+                return principal
+        return None
+    return {}
 
 
 def _parse_raw_oidc_config(oidc_federation_raw: str) -> list[models.OidcFederationEntry]:
     try:
         oidc_federation_config = [
-            dacite.from_dict(
-                data_class=models.OidcFederationEntry,
-                data=oidc_federation_entry,
-                config=dacite.Config(cast=[enum.Enum]),
-            )
+            _entry_from_dict(oidc_federation_entry)
             for oidc_federation_entry in yaml.safe_load(oidc_federation_raw)
         ]
     except Exception as e:
@@ -115,3 +119,22 @@ def _parse_raw_oidc_config(oidc_federation_raw: str) -> list[models.OidcFederati
             reason='Failed to parse oidc-federation cfg',
         )
     return oidc_federation_config
+
+
+# Fields derived internally (e.g. from the `repositories: all` scalar) that a
+# config author must not set directly — doing so would hide an org-wide opt-in
+# from a reviewer scanning for the documented `repositories: all` form.
+_INTERNAL_ONLY_FIELDS = frozenset({'repositories_all'})
+
+
+def _entry_from_dict(oidc_federation_entry: dict) -> models.OidcFederationEntry:
+    if not isinstance(oidc_federation_entry, dict):
+        raise ValueError(f'oidc-federation entry must be a mapping, got {type(oidc_federation_entry)}')
+    forbidden = oidc_federation_entry.keys() & _INTERNAL_ONLY_FIELDS
+    if forbidden:
+        raise ValueError(f'oidc-federation entry must not set internal field(s): {sorted(forbidden)}')
+    return dacite.from_dict(
+        data_class=models.OidcFederationEntry,
+        data=oidc_federation_entry,
+        config=dacite.Config(cast=[enum.Enum]),
+    )
