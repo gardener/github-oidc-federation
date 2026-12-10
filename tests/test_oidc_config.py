@@ -123,6 +123,49 @@ def test_entry_matches_claims_principals_one_of_multiple_matches():
     assert oidc_config._entry_matches_claims(entry, {'sub': SUBJECT, 'repository': 'org/repo'})
 
 
+# --- f015: id-based principal pinning (resurrection-resistant) ---
+
+
+def test_entry_matches_claims_repository_id_pin_matches():
+    # GitHub delivers repository_id as a STRING claim; an id pin matches it.
+    entry = _create_entry(subject=None, principals=[{'repository_id': '12345'}])
+    claims = {'sub': SUBJECT, 'repository': 'org/repo', 'repository_id': '12345'}
+    assert oidc_config._entry_matches_claims(entry, claims)
+
+
+def test_entry_matches_claims_repository_id_pin_rejects_different_id():
+    entry = _create_entry(subject=None, principals=[{'repository_id': '12345'}])
+    claims = {'sub': SUBJECT, 'repository': 'org/repo', 'repository_id': '99999'}
+    assert not oidc_config._entry_matches_claims(entry, claims)
+
+
+def test_entry_matches_claims_name_and_id_pin_requires_both():
+    # Pinning name + id defeats name-resurrection: a freed name reused under a
+    # NEW repo (new id) no longer matches, even though the name is identical.
+    entry = _create_entry(
+        subject=None,
+        principals=[{'repository': 'org/repo', 'repository_id': '12345'}],
+    )
+    resurrected = {'sub': SUBJECT, 'repository': 'org/repo', 'repository_id': '99999'}
+    assert not oidc_config._entry_matches_claims(entry, resurrected)
+    original = {'sub': SUBJECT, 'repository': 'org/repo', 'repository_id': '12345'}
+    assert oidc_config._entry_matches_claims(entry, original)
+
+
+def test_entry_matches_claims_repository_owner_id_pin_matches():
+    entry = _create_entry(subject=None, principals=[{'repository_owner_id': '777'}])
+    claims = {'sub': SUBJECT, 'repository_owner': 'org', 'repository_owner_id': '777'}
+    assert oidc_config._entry_matches_claims(entry, claims)
+
+
+def test_entry_matches_claims_id_pin_is_string_typed():
+    # id claims are strings; a numeric claim would not subset-match a string pin
+    # (fail-closed). This documents why ids must be quoted in the config.
+    entry = _create_entry(subject=None, principals=[{'repository_id': '12345'}])
+    numeric_claim = {'sub': SUBJECT, 'repository_id': 12345}
+    assert not oidc_config._entry_matches_claims(entry, numeric_claim)
+
+
 # --- find_matching_entry ---
 
 _always_authorized = lambda req, entry: True  # noqa: E731
