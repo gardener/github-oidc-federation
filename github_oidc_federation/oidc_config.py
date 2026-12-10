@@ -16,19 +16,14 @@ logger = logging.getLogger(__name__)
 
 async def retrieve_oidc_federation_config(
     token_request: models.TokenRequest,
-    credentials: collections.abc.Sequence[models.GitHubAppCredentials],
 ) -> list[models.OidcFederationEntry]:
-    credential = github_api.find_credential(token_request.repo_url, credentials)
-    if credential is None:
-        raise aiohttp.web.HTTPInternalServerError(
-            reason=f'No matching GitHub App credentials for {token_request.repo_url}',
-        )
     try:
         oidc_federation_config = await asyncio.wait_for(
             _fetch_and_parse_oidc_config(
-                token_request.repo_url,
                 token_request.host,
-                credential,
+                token_request.organization,
+                token_request.repo_name,
+                token_request.credential,
             ),
             timeout=30.0,
         )
@@ -48,12 +43,13 @@ async def retrieve_oidc_federation_config(
 
 @async_lru.alru_cache(maxsize=32768, ttl=60 * 15)  # 15 minutes
 async def _fetch_and_parse_oidc_config(
-    repo_url: str,
     host: str,
+    org: str,
+    repo_name: str,
     credential: models.GitHubAppCredentials,
 ) -> list[models.OidcFederationEntry]:
-    logger.info(f'Fetching oidc-federation-config for {repo_url}')
-    raw = await github_api.fetch_raw_oidc_config(repo_url, host, credential)
+    logger.info(f'Fetching oidc-federation-config for {host}/{org}/{repo_name}')
+    raw = await github_api.fetch_raw_oidc_config(host, org, repo_name, credential)
     return _parse_raw_oidc_config(raw)
 
 

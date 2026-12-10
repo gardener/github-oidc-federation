@@ -12,6 +12,7 @@ import github_oidc_federation.oidc_config as oidc_config
 logger = logging.getLogger(__name__)
 
 _REPOSITORY_PATTERN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
+_ORGANIZATION_PATTERN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9-]*$')
 
 
 async def request_token(request: aiohttp.web.Request) -> aiohttp.web.Response:
@@ -21,9 +22,7 @@ async def request_token(request: aiohttp.web.Request) -> aiohttp.web.Response:
 
     body = await request.json()
     token_request: models.TokenRequest = _resolve_request(body, allowed_hosts, credentials)
-    oidc_federation_config = await oidc_config.retrieve_oidc_federation_config(
-        token_request, credentials
-    )
+    oidc_federation_config = await oidc_config.retrieve_oidc_federation_config(token_request)
 
     claims = await jwt_verifier.verify_jwt(token_request.raw_jwt, token_request.issuer, audience)
 
@@ -52,7 +51,7 @@ def _resolve_request(
     repo_name = '.github-oidc' if host == 'github.com' else '.github'
     repo_url = f'{host}/{organization}/{repo_name}'
 
-    credential = github_api.find_credential(repo_url, credentials)
+    credential = github_api.find_credential(host, organization, repo_name, credentials)
     if credential is None:
         raise aiohttp.web.HTTPForbidden(
             reason=f'The host {host} and org {organization} are not supported',
@@ -66,6 +65,7 @@ def _resolve_request(
         requested_repositories=repositories,
         issuer=issuer,
         repo_url=repo_url,
+        repo_name=repo_name,
         credential=credential,
     )
 
@@ -89,6 +89,11 @@ def _validate_request(
 
     if not organization:
         raise aiohttp.web.HTTPBadRequest(reason='Missing organization property')
+
+    if not _ORGANIZATION_PATTERN.fullmatch(organization):
+        raise aiohttp.web.HTTPBadRequest(
+            reason=f'The organization {organization} is not supported',
+        )
 
     if not permissions or not isinstance(permissions, dict):
         raise aiohttp.web.HTTPBadRequest(

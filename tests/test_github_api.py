@@ -11,6 +11,7 @@ import github_oidc_federation.models as models
 REPO_URL = 'github.com/my-org/.github-oidc'
 HOST = 'github.com'
 ORG = 'my-org'
+REPO_NAME = '.github-oidc'
 APP_ID = 42
 PRIVATE_KEY = 'dummy-key'
 
@@ -42,6 +43,7 @@ def token_request(credential):
         requested_repositories=['my-repo'],
         issuer='https://token.actions.githubusercontent.com',
         repo_url=REPO_URL,
+        repo_name=REPO_NAME,
         credential=credential,
     )
 
@@ -56,18 +58,18 @@ def _mock_response(json_data: dict) -> unittest.mock.MagicMock:
 
 
 def test_find_credential_returns_matching(credential):
-    result = github_api.find_credential(REPO_URL, [credential])
+    result = github_api.find_credential(HOST, ORG, REPO_NAME, [credential])
     assert result is credential
 
 
 def test_find_credential_no_match_returns_none():
     cred = unittest.mock.MagicMock(spec=models.GitHubAppCredentials)
     cred.matches.return_value = False
-    assert github_api.find_credential(REPO_URL, [cred]) is None
+    assert github_api.find_credential(HOST, ORG, REPO_NAME, [cred]) is None
 
 
 def test_find_credential_empty_list_returns_none():
-    assert github_api.find_credential(REPO_URL, []) is None
+    assert github_api.find_credential(HOST, ORG, REPO_NAME, []) is None
 
 
 # --- _get_api_url ---
@@ -153,7 +155,7 @@ async def test_fetch_raw_oidc_config_returns_yaml_content(credential):
         ),
         unittest.mock.patch('github_oidc_federation.github_api._create_jwt', return_value='jwt'),
     ):
-        result = await github_api.fetch_raw_oidc_config(REPO_URL, HOST, credential)
+        result = await github_api.fetch_raw_oidc_config(HOST, ORG, REPO_NAME, credential)
 
     assert result == yaml_content
 
@@ -175,7 +177,7 @@ async def test_fetch_raw_oidc_config_neither_file_raises_500(credential):
         unittest.mock.patch('github_oidc_federation.github_api._create_jwt', return_value='jwt'),
     ):
         with pytest.raises(aiohttp.web.HTTPInternalServerError):
-            await github_api.fetch_raw_oidc_config(REPO_URL, HOST, credential)
+            await github_api.fetch_raw_oidc_config(HOST, ORG, REPO_NAME, credential)
 
 
 async def test_fetch_raw_oidc_config_non_404_error_raises_500(credential):
@@ -197,7 +199,7 @@ async def test_fetch_raw_oidc_config_non_404_error_raises_500(credential):
         with pytest.raises(
             aiohttp.web.HTTPInternalServerError, match='Failed to fetch oidc-federation-config'
         ):
-            await github_api.fetch_raw_oidc_config(REPO_URL, HOST, credential)
+            await github_api.fetch_raw_oidc_config(HOST, ORG, REPO_NAME, credential)
 
 
 # --- fetch_installation_token ---

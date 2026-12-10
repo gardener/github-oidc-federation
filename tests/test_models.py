@@ -89,12 +89,12 @@ def _make_credential(host: str, selectors=None) -> models.GitHubAppCredentials:
 
 def test_matches_without_selectors_same_host():
     cred = _make_credential('github.example.com')
-    assert cred.matches('github.example.com/org/repo') is True
+    assert cred.matches('github.example.com', 'org', 'repo') is True
 
 
 def test_matches_without_selectors_different_host():
     cred = _make_credential('github.example.com')
-    assert cred.matches('other.example.com/org/repo') is False
+    assert cred.matches('other.example.com', 'org', 'repo') is False
 
 
 def test_matches_with_selectors_correct_host_and_org():
@@ -102,7 +102,7 @@ def test_matches_with_selectors_correct_host_and_org():
         'github.example.com',
         selectors=(models.GitHubAppSelector(org='my-org'),),
     )
-    assert cred.matches('github.example.com/my-org/repo') is True
+    assert cred.matches('github.example.com', 'my-org', 'repo') is True
 
 
 def test_matches_with_selectors_correct_host_wrong_org():
@@ -110,7 +110,7 @@ def test_matches_with_selectors_correct_host_wrong_org():
         'github.example.com',
         selectors=(models.GitHubAppSelector(org='my-org'),),
     )
-    assert cred.matches('github.example.com/other-org/repo') is False
+    assert cred.matches('github.example.com', 'other-org', 'repo') is False
 
 
 def test_matches_with_selectors_wrong_host_matching_org():
@@ -119,7 +119,7 @@ def test_matches_with_selectors_wrong_host_matching_org():
         'victim.example.com',
         selectors=(models.GitHubAppSelector(org='shared-org'),),
     )
-    assert cred.matches('attacker.example.com/shared-org/repo') is False
+    assert cred.matches('attacker.example.com', 'shared-org', 'repo') is False
 
 
 def test_matches_with_selectors_correct_host_and_repo():
@@ -127,7 +127,7 @@ def test_matches_with_selectors_correct_host_and_repo():
         'github.example.com',
         selectors=(models.GitHubAppSelector(org='my-org', repos=('allowed-repo',)),),
     )
-    assert cred.matches('github.example.com/my-org/allowed-repo') is True
+    assert cred.matches('github.example.com', 'my-org', 'allowed-repo') is True
 
 
 def test_matches_with_selectors_correct_host_wrong_repo():
@@ -135,4 +135,12 @@ def test_matches_with_selectors_correct_host_wrong_repo():
         'github.example.com',
         selectors=(models.GitHubAppSelector(org='my-org', repos=('allowed-repo',)),),
     )
-    assert cred.matches('github.example.com/my-org/other-repo') is False
+    assert cred.matches('github.example.com', 'my-org', 'other-repo') is False
+
+
+def test_matches_rejects_host_divergence_via_discrete_fields():
+    # Even if an attacker-controlled org string were passed, discrete fields
+    # mean the host is authoritative and cannot be overridden.
+    cred = _make_credential('github.com')
+    assert cred.matches('github.com', 'my-org', 'repo') is True
+    assert cred.matches('attacker.com', 'my-org', 'repo') is False

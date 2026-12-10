@@ -172,3 +172,34 @@ def test_find_matching_entry_skips_unauthorized_entry(make_token_request):
         req, [entry_a, entry_b], {'sub': SUBJECT}, is_authorized
     )
     assert result is entry_b
+
+
+# --- retrieve_oidc_federation_config ---
+
+
+async def test_retrieve_reuses_resolved_credential_without_second_lookup(
+    make_token_request, monkeypatch
+):
+    # The credential is already resolved in _resolve_request and lives on the
+    # token request; retrieve_oidc_federation_config must reuse it, not look it up again.
+    cred = models.GitHubAppCredentials(private_key='k', app_id=1, host='github.com')
+    req = make_token_request(issuer=ISSUER, credential=cred)
+    entry = _create_entry(issuer=ISSUER)
+
+    find_credential_calls = []
+
+    def _spy_find_credential(*args, **kwargs):
+        find_credential_calls.append(args)
+        return None  # if (wrongly) called, force a visible failure path
+
+    async def _fake_fetch(host, org, repo_name, credential):
+        assert credential is cred
+        return [entry]
+
+    monkeypatch.setattr(oidc_config.github_api, 'find_credential', _spy_find_credential)
+    monkeypatch.setattr(oidc_config, '_fetch_and_parse_oidc_config', _fake_fetch)
+
+    result = await oidc_config.retrieve_oidc_federation_config(req)
+
+    assert result == [entry]
+    assert find_credential_calls == []
