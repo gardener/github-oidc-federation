@@ -1,6 +1,9 @@
 image:
   repository: europe-docker.pkg.dev/gardener-project/releases/github-oidc-federation
   tag: latest
+# Allowlist of trusted OIDC issuer URLs. Fail-closed: empty rejects every
+# verification, so this is required in productive deployments.
+allowedIssuers: []
 gateway:
   className: ""
   annotations: {}

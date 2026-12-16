@@ -18,6 +18,9 @@ spec:
           image: {{ include "image" .Values.image }}
           args:
             - --productive
+            {{- range .Values.allowedIssuers }}
+            - --allowed-issuer={{ . }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
           env:
