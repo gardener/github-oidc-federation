@@ -12,3 +12,8 @@ networkPolicy:
   gatewayController:
     enabled: true
     namespace: envoy-gateway-system
+# ServiceAccount + pods-list Role/RoleBinding for the sibling-pod cache broadcast.
+# Default false: the deploy pipeline lacks RBAC rights, so these are pre-created
+# manually; set true where the chart may manage them.
+rbac:
+  create: false
